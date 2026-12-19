@@ -1,0 +1,144 @@
+[
+  {
+    "id": "flowts",
+    "type": "tab",
+    "label": "ThingSpeak",
+    "disabled": false,
+    "info": ""
+  },
+  {
+    "id": "broker4",
+    "type": "mqtt-broker",
+    "name": "HiveMQ",
+    "broker": "broker.hivemq.com",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "tsin",
+    "type": "mqtt in",
+    "z": "flowts",
+    "name": "airquality data",
+    "topic": "airquality/shrishti/node1/data",
+    "qos": "0",
+    "datatype": "json",
+    "broker": "broker4",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 140,
+    "y": 120,
+    "wires": [
+      [
+        "tsrate"
+      ]
+    ]
+  },
+  {
+    "id": "tsrate",
+    "type": "delay",
+    "z": "flowts",
+    "name": "max 1 per 20s",
+    "pauseType": "rate",
+    "timeout": "5",
+    "timeoutUnits": "seconds",
+    "rate": "1",
+    "nbRateUnits": "20",
+    "rateUnits": "second",
+    "randomFirst": "1",
+    "randomLast": "5",
+    "randomUnits": "seconds",
+    "drop": true,
+    "allowrate": false,
+    "outputs": 1,
+    "x": 340,
+    "y": 120,
+    "wires": [
+      [
+        "tsfn"
+      ]
+    ]
+  },
+  {
+    "id": "tsfn",
+    "type": "function",
+    "z": "flowts",
+    "name": "build ThingSpeak URL",
+    "func": "// ====== Yahan ThingSpeak channel ki WRITE API KEY daalo ======\nvar API_KEY = \"PASTE_YOUR_WRITE_API_KEY\";\n\nvar d = msg.payload;\nif (!d || d.pm25 === undefined) return null;\n\nmsg.method = \"GET\";\nmsg.url = \"https://api.thingspeak.com/update?api_key=\" + API_KEY +\n  \"&field1=\" + d.pm25 +\n  \"&field2=\" + d.pm10 +\n  \"&field3=\" + d.gas +\n  \"&field4=\" + d.temp +\n  \"&field5=\" + d.hum +\n  \"&field6=\" + d.aqi +\n  \"&field7=\" + (d.alert ? 1 : 0);\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 560,
+    "y": 120,
+    "wires": [
+      [
+        "tshttp"
+      ]
+    ]
+  },
+  {
+    "id": "tshttp",
+    "type": "http request",
+    "z": "flowts",
+    "name": "POST to ThingSpeak",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 790,
+    "y": 120,
+    "wires": [
+      [
+        "tsdbg"
+      ]
+    ]
+  },
+  {
+    "id": "tsdbg",
+    "type": "debug",
+    "z": "flowts",
+    "name": "entry id (0 = failed)",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload",
+    "statusType": "auto",
+    "x": 1020,
+    "y": 120,
+    "wires": []
+  }
+]

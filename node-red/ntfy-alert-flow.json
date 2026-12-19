@@ -1,0 +1,119 @@
+[
+  {
+    "id": "flowntfy",
+    "type": "tab",
+    "label": "ntfy Alert",
+    "disabled": false,
+    "info": ""
+  },
+  {
+    "id": "broker3",
+    "type": "mqtt-broker",
+    "name": "HiveMQ",
+    "broker": "broker.hivemq.com",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "nin",
+    "type": "mqtt in",
+    "z": "flowntfy",
+    "name": "airquality data",
+    "topic": "airquality/shrishti/node1/data",
+    "qos": "0",
+    "datatype": "json",
+    "broker": "broker3",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 140,
+    "y": 120,
+    "wires": [
+      [
+        "nfn"
+      ]
+    ]
+  },
+  {
+    "id": "nfn",
+    "type": "function",
+    "z": "flowntfy",
+    "name": "alert + cooldown",
+    "func": "// ====== Apna unique topic naam rakho (koi bhi lamba, anokha naam) ======\nvar TOPIC = \"airquality-shrishti-7391\";\n// Itne time tak dobara alert nahi bhejega (5 minute)\nvar COOLDOWN = 5 * 60 * 1000;\n\nvar d = msg.payload;\nif (!d || !d.alert) return null;\n\nvar now = Date.now();\nvar last = context.get('last') || 0;\nif (now - last < COOLDOWN) return null;\ncontext.set('last', now);\n\nvar text = \"PM2.5: \" + d.pm25 + \" ug/m3\\n\" +\n  \"PM10: \" + d.pm10 + \" ug/m3\\n\" +\n  \"Gas index: \" + d.gas + \"\\n\" +\n  \"AQI: \" + d.aqi + \" (\" + d.category + \")\\n\" +\n  \"Temp: \" + d.temp + \" C, Hum: \" + d.hum + \" %\";\n\nreturn {\n  method: \"POST\",\n  url: \"https://ntfy.sh/\" + TOPIC,\n  headers: { \"Title\": \"Air Quality Alert\", \"Priority\": \"5\", \"Tags\": \"warning\" },\n  payload: text\n};",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 360,
+    "y": 120,
+    "wires": [
+      [
+        "nhttp"
+      ]
+    ]
+  },
+  {
+    "id": "nhttp",
+    "type": "http request",
+    "z": "flowntfy",
+    "name": "Send to ntfy",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 590,
+    "y": 120,
+    "wires": [
+      [
+        "ndbg"
+      ]
+    ]
+  },
+  {
+    "id": "ndbg",
+    "type": "debug",
+    "z": "flowntfy",
+    "name": "ntfy status",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "statusCode",
+    "targetType": "msg",
+    "statusVal": "statusCode",
+    "statusType": "auto",
+    "x": 800,
+    "y": 120,
+    "wires": []
+  }
+]

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Air Quality Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.3.4/dist/mqtt.min.js"></script>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --text:#e2e8f0; --muted:#94a3b8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, Segoe UI, Arial, sans-serif; background:var(--bg); color:var(--text); padding:20px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:16px; }
+  .row { display:flex; gap:10px; align-items:center; margin-bottom:14px; flex-wrap:wrap; }
+  .pill { padding:4px 12px; border-radius:99px; font-size:13px; background:#334155; }
+  .ok { background:#166534; } .bad { background:#991b1b; }
+  #alert { display:none; background:#991b1b; padding:12px 16px; border-radius:10px; margin-bottom:14px; font-weight:600; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin-bottom:14px; }
+  .card { background:var(--card); border-radius:14px; padding:16px; }
+  .label { color:var(--muted); font-size:13px; }
+  .big { font-size:38px; font-weight:700; margin:4px 0; }
+  .unit { font-size:15px; color:var(--muted); font-weight:400; }
+  .bar { height:10px; background:#334155; border-radius:99px; overflow:hidden; margin-top:8px; }
+  .bar > div { height:100%; width:0; transition:width .4s, background .4s; }
+  #aqiCard { text-align:center; transition:background .4s; color:#fff; }
+  #aqiVal { font-size:64px; font-weight:800; line-height:1; }
+  canvas { width:100%; height:240px; display:block; }
+  .legend { font-size:13px; color:var(--muted); margin-top:6px; }
+  .legend span { margin-right:14px; }
+</style>
+</head>
+<body>
+  <h1>IoT Air Quality Monitoring Dashboard</h1>
+  <div class="sub">Live data from ESP32 via MQTT (HiveMQ) &middot; topic: <code id="topicTxt"></code></div>
+
+  <div class="row">
+    <span id="conn" class="pill bad">Connecting...</span>
+    <span id="last" class="pill">No data yet</span>
+  </div>
+
+  <div id="alert">&#9888;&#65039; Air Quality Alert: Pollution level is HIGH</div>
+
+  <div class="grid">
+    <div class="card" id="aqiCard" style="background:#334155">
+      <div class="label" style="color:#fff;opacity:.85">Air Quality Index (PM2.5, CPCB)</div>
+      <div id="aqiVal">--</div>
+      <div id="aqiCat" style="font-size:20px;font-weight:600;margin-top:6px">Waiting...</div>
+    </div>
+    <div class="card">
+      <div class="label">PM2.5</div>
+      <div class="big"><span id="pm25">--</span> <span class="unit">&micro;g/m&sup3;</span></div>
+      <div class="bar"><div id="pm25Bar"></div></div>
+    </div>
+    <div class="card">
+      <div class="label">PM10</div>
+      <div class="big"><span id="pm10">--</span> <span class="unit">&micro;g/m&sup3;</span></div>
+      <div class="bar"><div id="pm10Bar"></div></div>
+    </div>
+    <div class="card">
+      <div class="label">Gas index (MQ-135)</div>
+      <div class="big"><span id="gas">--</span></div>
+      <div class="bar"><div id="gasBar"></div></div>
+    </div>
+    <div class="card">
+      <div class="label">Temperature</div>
+      <div class="big"><span id="temp">--</span> <span class="unit">&deg;C</span></div>
+    </div>
+    <div class="card">
+      <div class="label">Humidity</div>
+      <div class="big"><span id="hum">--</span> <span class="unit">%</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">Trend (last 60 readings)</div>
+    <canvas id="chart" width="1000" height="240"></canvas>
+    <div class="legend"><span style="color:#38bdf8">&#9632; PM2.5</span><span style="color:#fbbf24">&#9632; PM10</span></div>
+  </div>
+
+<script>
+  // ---- Settings (ESP32 code ke topic se same hona chahiye) ----
+  const TOPIC = "airquality/shrishti/node1/#";
+  const BROKER = "wss://broker.hivemq.com:8884/mqtt";
+  document.getElementById("topicTxt").textContent = TOPIC;
+
+  const colors = { "Good":"#00b050", "Satisfactory":"#6aa84f", "Moderate":"#d4a000",
+                   "Poor":"#ff7c00", "Very Poor":"#e00000", "Severe":"#7e0023" };
+  const $ = id => document.getElementById(id);
+  const hist = { pm25: [], pm10: [] };
+  const MAXPTS = 60;
+
+  function setBar(id, val, max) {
+    const pct = Math.max(0, Math.min(100, val / max * 100));
+    const el = $(id);
+    el.style.width = pct + "%";
+    el.style.background = pct < 30 ? "#22c55e" : pct < 60 ? "#eab308" : pct < 80 ? "#f97316" : "#ef4444";
+  }
+
+  function drawChart() {
+    const c = $("chart"), ctx = c.getContext("2d");
+    const W = c.width, H = c.height, pad = 30;
+    ctx.clearRect(0, 0, W, H);
+    ctx.strokeStyle = "#334155"; ctx.fillStyle = "#94a3b8"; ctx.font = "12px sans-serif";
+    const maxY = Math.max(100, ...hist.pm25, ...hist.pm10) * 1.1;
+    for (let i = 0; i <= 4; i++) {
+      const y = pad / 2 + (H - pad) * i / 4;
+      ctx.beginPath(); ctx.moveTo(pad + 10, y); ctx.lineTo(W, y); ctx.stroke();
+      ctx.fillText(Math.round(maxY * (1 - i / 4)), 0, y + 4);
+    }
+    const line = (arr, color) => {
+      if (arr.length < 2) return;
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+      arr.forEach((v, i) => {
+        const x = pad + 10 + (W - pad - 10) * i / (MAXPTS - 1);
+        const y = pad / 2 + (H - pad) * (1 - v / maxY);
+        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      });
+      ctx.stroke();
+    };
+    line(hist.pm25, "#38bdf8");
+    line(hist.pm10, "#fbbf24");
+  }
+
+  function update(d) {
+    $("pm25").textContent = d.pm25;  setBar("pm25Bar", d.pm25, 250);
+    $("pm10").textContent = d.pm10;  setBar("pm10Bar", d.pm10, 430);
+    $("gas").textContent  = d.gas;   setBar("gasBar",  d.gas, 4095);
+    $("temp").textContent = d.temp;
+    $("hum").textContent  = d.hum;
+    $("aqiVal").textContent = d.aqi;
+    $("aqiCat").textContent = d.category;
+    $("aqiCard").style.background = colors[d.category] || "#334155";
+    $("alert").style.display = d.alert ? "block" : "none";
+    $("last").textContent = "Last update: " + new Date().toLocaleTimeString();
+    hist.pm25.push(d.pm25); hist.pm10.push(d.pm10);
+    if (hist.pm25.length > MAXPTS) { hist.pm25.shift(); hist.pm10.shift(); }
+    drawChart();
+  }
+
+  const client = mqtt.connect(BROKER, { clientId: "dash-" + Math.random().toString(16).slice(2) });
+  client.on("connect", () => {
+    $("conn").textContent = "Connected to HiveMQ"; $("conn").className = "pill ok";
+    client.subscribe(TOPIC);
+  });
+  client.on("close", () => { $("conn").textContent = "Disconnected"; $("conn").className = "pill bad"; });
+  client.on("error", e => { $("conn").textContent = "Error: " + e.message; $("conn").className = "pill bad"; });
+  client.on("message", (topic, msg) => {
+    if (!topic.endsWith("/data")) return;
+    try { update(JSON.parse(msg.toString())); } catch (e) { console.error("Bad JSON", e); }
+  });
+  drawChart();
+</script>
+</body>
+</html>
